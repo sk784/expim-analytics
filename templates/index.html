@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>EXPIM | Аналитика</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/operations.js"></script>
+</head>
+<body>
+<aside>
+  <strong>EXPIM<span> / analytics</span></strong>
+  <nav aria-label="Разделы">
+    <a href="#overview">Обзор</a><a href="#products">Товары и площадки</a>
+    <a href="#stock">Остатки</a><a href="#sales">Продажи</a>
+    <a href="#receipts">Поступления</a><a href="#new">Новая операция</a>
+  </nav>
+  <small>Управленческий учёт · FIFO<br>Локальный прототип</small>
+</aside>
+<main>
+  <header id="overview">
+    <div><h1>Управленческая аналитика</h1><p>Финансовые результаты · {{start|ru_date}} — {{end|ru_date}}</p></div>
+    <a class="button" href="#new">+ Операция</a>
+  </header>
+  <form class="filter" method="get">
+    <label>Начало периода<input type="date" name="start" value="{{start}}" required></label>
+    <label>Конец периода<input type="date" name="end" value="{{end}}" required></label>
+    <button>Применить</button><a href="/">Вся история</a>
+  </form>
+  {% if error %}<p class="error" role="alert">{{error}}</p>{% endif %}
+  {% if ok %}<p class="ok" role="status">{{ok}}</p>{% endif %}
+  <div class="cards">
+    {% for name,value,kind in [('Выручка',total.revenue,'money'),('Прибыль',total.profit,'money'),('Маржинальность',total.margin,'pct'),('Себестоимость FIFO',total.cogs,'money'),('Расходы площадок',total.expenses,'money'),('Стоимость остатков',stock_value,'money')] %}
+    <article><small>{{name}}</small><strong class="{% if name=='Прибыль' %}{{'positive' if value>=0 else 'negative'}}{% endif %}">{{value|money if kind=='money' else value|pct}}</strong><span>{{'На конец периода' if name=='Стоимость остатков' else 'За выбранный период'}}</span></article>
+    {% endfor %}
+  </div>
+  {% macro profit_chart(title, rows, scale) %}
+  <section class="chart"><h2>{{title}}</h2>
+    {% for name,r in rows %}
+    <div class="chart-row"><div class="chart-label"><span>{{name}}</span><b class="{{'positive' if r.profit>=0 else 'negative'}}">{{r.profit|money}}</b></div>
+      <div class="signed-track" aria-hidden="true">
+        <div class="half left">{% if r.profit<0 %}<i class="loss" style="width:{{-100*r.profit/scale}}%"></i>{% endif %}</div>
+        <div class="half right">{% if r.profit>0 %}<i style="width:{{100*r.profit/scale}}%"></i>{% endif %}</div>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="axis"><span>Убыток</span><span>0</span><span>Прибыль</span></div>
+  </section>
+  {% endmacro %}
+  <div class="chart-grid">
+    {{profit_chart('Прибыль по товарам',by_product,product_scale)}}
+    {{profit_chart('Прибыль по площадкам',by_market,market_scale)}}
+    <section class="chart"><h2>Структура выручки</h2>
+      {% if total.revenue>0 and total.profit>=0 %}
+      <div class="stacked" aria-label="Распределение выручки">
+        {% for key,cls in [('cogs','cost'),('expenses','fee'),('profit','profit')] %}
+        <i class="{{cls}}" style="width:{{100*total[key]/total.revenue}}%"></i>
+        {% endfor %}
+      </div>
+      {% elif total.profit<0 %}
+      <p class="negative">Расходы и себестоимость превышают выручку.</p>
+      {% set maximum=[total.revenue,total.cogs+total.expenses,1]|max %}
+      <div class="chart-label"><span>Выручка</span><b>{{total.revenue|money}}</b></div><div class="track"><i style="width:{{100*total.revenue/maximum}}%"></i></div>
+      <div class="chart-label"><span>Все затраты</span><b>{{(total.cogs+total.expenses)|money}}</b></div><div class="track"><i class="loss" style="width:{{100*(total.cogs+total.expenses)/maximum}}%"></i></div>
+      {% else %}<p>Нет выручки за период.</p>{% endif %}
+      <div class="legend">
+      {% for name,key,cls in [('Себестоимость','cogs','cost'),('Расходы площадок','expenses','fee'),('Прибыль / убыток','profit','profit')] %}
+        <div><span><i class="{{'loss' if key=='profit' and total.profit<0 else cls}}"></i>{{name}}</span><b>{{total[key]|money}}</b></div>
+      {% endfor %}
+      </div>
+    </section>
+  </div>
+  <section><h2>Расходы площадок</h2><div class="bars">
+    {% for name,v in [('Комиссия',total.commission),('Логистика',total.logistics),('Реклама',total.advertising)] %}
+    <div><label>{{name}} <b>{{v|money}}</b></label><div class="track"><i style="width:{{100*v/total.expenses if total.expenses else 0}}%"></i></div></div>
+    {% endfor %}
+  </div></section>
+  <div id="products" class="split">
+    {% for title,rows in [('По товарам',by_product),('По маркетплейсам',by_market)] %}
+    <section><h2>{{title}}</h2><div class="scroll"><table>
+    <thead><tr><th>Название</th><th>Выручка</th><th>FIFO</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
+    <tbody>{% for name,r in rows %}<tr><td>{{name}}</td><td>{{r.revenue|money}}</td><td>{{r.cogs|money}}</td><td>{{r.expenses|money}}</td><td class="{{'positive' if r.profit>=0 else 'negative'}}">{{r.profit|money}}</td><td>{{r.margin|pct}}</td></tr>{% endfor %}</tbody></table></div></section>
+    {% endfor %}
+  </div>
+  <section id="stock"><h2>Товарные остатки</h2><p>На конец {{end|ru_date}}, независимо от начала периода</p><div class="scroll"><table><thead><tr><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead><tbody>{% for r in stock %}<tr><td>{{r.product}}</td><td>{{r.qty}} шт.</td><td>{{r.value|money}}</td></tr>{% endfor %}</tbody></table></div></section>
+  <section id="sales"><h2>Продажи и детализация расчётов</h2><p>Раскройте строку для просмотра партий FIFO и расходов.</p>
+    {% for s in sales %}
+    <details><summary><span>{{s.day|ru_date}} · {{s.marketplace}} · {{s.product}} · {{s.qty}} шт.</span><b class="{{'positive' if s.profit>=0 else 'negative'}}">{{s.profit|money}}</b></summary>
+      <div class="detail"><p>Выручка: {{s.qty}} × {{s.price|money}} = {{s.revenue|money}}</p>
+        <p>FIFO: {% for l in s.lots %}{{l.qty}} × {{l.cost|money}} ({{l.day|ru_date}}){% if not loop.last %} + {% endif %}{% endfor %} = {{s.cogs|money}}</p>
+        <p>Комиссия {{s.commission|money}} · Логистика {{s.logistics|money}} · Реклама {{s.advertising|money}}</p><b>Прибыль: {{s.revenue|money}} − {{s.cogs|money}} − {{s.expenses|money}} = {{s.profit|money}}</b>
+      </div>
+    </details>{% else %}<p>Нет продаж за период.</p>{% endfor %}
+  </section>
+  <section id="receipts"><h2>Поступления</h2><div class="scroll"><table><thead><tr><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена закупки</th><th>Сумма</th></tr></thead><tbody>{% for r in receipts %}<tr><td>{{r.day|ru_date}}</td><td>{{r.product}}</td><td>{{r.qty}}</td><td>{{r.cost|money}}</td><td>{{(r.qty*r.cost)|money}}</td></tr>{% else %}<tr><td colspan="5">Нет поступлений за период.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section id="new"><h2>Добавить операцию</h2>
+    <form method="post" action="/operations" class="entry" id="operation-form">
+      <input type="hidden" name="start" value="{{start}}"><input type="hidden" name="end" value="{{end}}">
+      <fieldset class="kind-switch"><legend>Тип операции</legend>
+        <label><input type="radio" name="kind" value="receipt" checked><span>Поступление</span></label>
+        <label><input type="radio" name="kind" value="sale"><span>Продажа</span></label>
+      </fieldset>
+      <div class="entry-grid">
+        <label>Дата<input type="date" name="day" value="{{end}}" required></label>
+        <label>Товар<select name="product">{% for p in products %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label>
+        <label>Количество, шт.<input name="qty" type="number" min="1" max="1000000" required></label>
+        <label>Цена за единицу, ₽<input name="price" placeholder="0" type="number" min="0" max="100000000" step="0.01" required></label>
+      </div>
+      <fieldset id="sale-fields"><legend>Данные продажи</legend>
+        <div class="entry-grid">
+          <label>Площадка<select name="market">{% for m in markets %}<option value="{{m.id}}">{{m.name}}</option>{% endfor %}</select></label>
+          {% for key,label in [('commission','Комиссия'),('logistics','Логистика'),('advertising','Реклама')] %}
+          <label>{{label}}, ₽ за всю продажу<input name="{{key}}" type="number" min="0" max="100000000" step="0.01" placeholder="0"></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="entry-actions"><button id="save-operation">Сохранить операцию</button><small>Показатели и FIFO пересчитаются автоматически.</small></div>
+    </form>
+  </section>
+  <footer>Прибыль до налогов и общехозяйственных расходов. Единый FIFO по товару.</footer>
+</main>
+</body></html>

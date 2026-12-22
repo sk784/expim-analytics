@@ -1,0 +1,11 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS marketplaces(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS marketplace_products(product_id INTEGER REFERENCES products(id), marketplace_id INTEGER REFERENCES marketplaces(id), external_id TEXT NOT NULL, PRIMARY KEY(marketplace_id,external_id));
+CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), day TEXT NOT NULL, qty INTEGER NOT NULL CHECK(qty>0), cost INTEGER NOT NULL CHECK(cost>=0));
+CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), marketplace_id INTEGER NOT NULL REFERENCES marketplaces(id), day TEXT NOT NULL, qty INTEGER NOT NULL CHECK(qty>0), price INTEGER NOT NULL CHECK(price>=0));
+CREATE TABLE IF NOT EXISTS financial_operations(id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id), kind TEXT NOT NULL CHECK(kind IN ('commission','logistics','advertising')), amount INTEGER NOT NULL CHECK(amount>=0), UNIQUE(sale_id,kind));
+CREATE TABLE IF NOT EXISTS fifo_allocations(sale_id INTEGER REFERENCES sales(id), receipt_id INTEGER REFERENCES receipts(id), qty INTEGER NOT NULL CHECK(qty>0), PRIMARY KEY(sale_id,receipt_id));
+CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);
+CREATE INDEX IF NOT EXISTS receipts_order ON receipts(product_id,day,id);
+CREATE INDEX IF NOT EXISTS sales_order ON sales(product_id,day,id);
